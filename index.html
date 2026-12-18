@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>VBA Project Protector</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', Tahoma, sans-serif;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    min-height: 100vh;
+    padding: 20px;
+    color: #333;
+  }
+  .container {
+    max-width: 700px;
+    margin: 0 auto;
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+    padding: 30px;
+  }
+  h1 {
+    color: #4a5568;
+    margin-bottom: 10px;
+    text-align: center;
+  }
+  .subtitle {
+    text-align: center;
+    color: #718096;
+    margin-bottom: 25px;
+    font-size: 14px;
+  }
+  .info-box {
+    background: #fef5e7;
+    border-left: 4px solid #f39c12;
+    padding: 12px 15px;
+    margin-bottom: 20px;
+    border-radius: 4px;
+    font-size: 13px;
+    color: #7d6608;
+  }
+  .field {
+    margin-bottom: 18px;
+  }
+  label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 6px;
+    color: #2d3748;
+  }
+  input[type="text"], input[type="file"] {
+    width: 100%;
+    padding: 10px;
+    border: 2px solid #e2e8f0;
+    border-radius: 6px;
+    font-size: 14px;
+    transition: border 0.2s;
+  }
+  input[type="text"]:focus {
+    outline: none;
+    border-color: #667eea;
+  }
+  button {
+    width: 100%;
+    padding: 12px;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    color: white;
+    border: none;
+    border-radius: 6px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.1s;
+  }
+  button:hover:not(:disabled) { transform: translateY(-1px); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  #log {
+    margin-top: 20px;
+    background: #1a202c;
+    color: #a0aec0;
+    padding: 15px;
+    border-radius: 6px;
+    font-family: 'Consolas', monospace;
+    font-size: 12px;
+    max-height: 250px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    display: none;
+  }
+  .log-info { color: #63b3ed; }
+  .log-success { color: #68d391; font-weight: bold; }
+  .log-error { color: #fc8181; font-weight: bold; }
+  .log-warn { color: #f6ad55; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🔐 VBA Project Protector</h1>
+  <p class="subtitle">Proteksi VBA Project pada file Excel (.xlsm)</p>
+
+  <div class="info-box">
+    ⚠️ <strong>Catatan:</strong> Aplikasi ini hanya mendukung file <b>.xlsm</b> (bukan .xlsb).
+    Hasil file akan di-download ke folder Downloads browser Anda.
+  </div>
+
+  <div class="field">
+    <label>1. Pilih file Excel (.xlsm):</label>
+    <input type="file" id="fileInput" accept=".xlsm">
+  </div>
+
+  <div class="field">
+    <label>2. Nama file baru (tanpa ekstensi):</label>
+    <input type="text" id="newName" placeholder="Contoh: Laporan_Final">
+  </div>
+
+  <div class="field">
+    <label>3. Nama file backup (tanpa ekstensi):</label>
+    <input type="text" id="backupName" placeholder="Default: [nama]_backup">
+  </div>
+
+  <button id="processBtn" disabled>🚀 Proses Proteksi</button>
+
+  <div id="log"></div>
+</div>
+
+<script>
+const fileInput = document.getElementById('fileInput');
+const newName = document.getElementById('newName');
+const backupName = document.getElementById('backupName');
+const processBtn = document.getElementById('processBtn');
+const logEl = document.getElementById('log');
+
+let selectedFile = null;
+
+function log(msg, type = 'info') {
+  logEl.style.display = 'block';
+  const span = document.createElement('span');
+  span.className = 'log-' + type;
+  span.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg + '\n';
+  logEl.appendChild(span);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+fileInput.addEventListener('change', (e) => {
+  selectedFile = e.target.files[0];
+  if (!selectedFile) return;
+
+  if (!selectedFile.name.toLowerCase().endsWith('.xlsm')) {
+    alert('Hanya file .xlsm yang didukung!');
+    fileInput.value = '';
+    selectedFile = null;
+    processBtn.disabled = true;
+    return;
+  }
+
+  // Auto-fill nama baru dari nama file
+  const baseName = selectedFile.name.replace(/\.xlsm$/i, '');
+  newName.value = baseName;
+  backupName.value = baseName + '_backup';
+  processBtn.disabled = false;
+  log('File dipilih: ' + selectedFile.name);
+});
+
+processBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+  if (!newName.value.trim()) {
+    alert('Nama file baru tidak boleh kosong!');
+    return;
+  }
+
+  processBtn.disabled = true;
+  logEl.innerHTML = '';
+
+  try {
+    log('Membaca file: ' + selectedFile.name);
+    const zip = await JSZip.loadAsync(selectedFile);
+
+    // Cek apakah ada vbaProject.bin
+    const vbaPath = 'xl/vbaProject.bin';
+    const vbaFile = zip.file(vbaPath);
+    if (!vbaFile) {
+      log('ERROR: File tidak memiliki VBA Project (xl/vbaProject.bin tidak ditemukan).', 'error');
+      processBtn.disabled = false;
+      return;
+    }
+
+    log('vbaProject.bin ditemukan, membaca konten...');
+    const vbaData = await vbaFile.async('uint8array');
+
+    // Backup file .bin
+    log('Membuat backup vbaProject.bin...');
+    const backupBlob = new Blob([vbaData], { type: 'application/octet-stream' });
+    downloadBlob(backupBlob, backupName.value.trim() + '.bin');
+
+    // Konversi ke string untuk mencari pola (Latin1 agar byte tetap utuh)
+    let vbaStr = '';
+    for (let i = 0; i < vbaData.length; i++) {
+      vbaStr += String.fromCharCode(vbaData[i]);
+    }
+
+    // Cari dan replace CMG=, DPB=, GC=
+    const patterns = ['CMG=', 'DPB=', 'GC='];
+    let modifiedStr = vbaStr;
+    let totalReplaced = 0;
+
+    patterns.forEach(pat => {
+      let idx = 0;
+      let count = 0;
+      while ((idx = modifiedStr.indexOf(pat, idx)) !== -1) {
+        // Cari tanda kutip pembuka setelah "="
+        const startQuote = modifiedStr.indexOf('"', idx);
+        if (startQuote === -1) break;
+        const endQuote = modifiedStr.indexOf('"', startQuote + 1);
+        if (endQuote === -1) break;
+
+        const originalValue = modifiedStr.substring(startQuote + 1, endQuote);
+        const newValue = 'F'.repeat(originalValue.length);
+        modifiedStr = modifiedStr.substring(0, startQuote + 1) + newValue + modifiedStr.substring(endQuote);
+
+        log('  ✓ ' + pat + ' diganti (panjang: ' + originalValue.length + ')', 'success');
+        count++;
+        totalReplaced++;
+        idx = endQuote + 1;
+      }
+      if (count === 0) {
+        log('  ⚠ ' + pat + ' tidak ditemukan', 'warn');
+      }
+    });
+
+    if (totalReplaced === 0) {
+      log('PERINGATAN: Tidak ada pola CMG/DPB/GC yang berhasil diganti!', 'warn');
+    }
+
+    // Konversi kembali ke Uint8Array
+    const newVbaData = new Uint8Array(modifiedStr.length);
+    for (let i = 0; i < modifiedStr.length; i++) {
+      newVbaData[i] = modifiedStr.charCodeAt(i) & 0xFF;
+    }
+
+    // Update file di dalam ZIP
+    zip.file(vbaPath, newVbaData);
+
+    // Generate ZIP baru
+    log('Membuat file ZIP baru...');
+    const zipBlob = await zip.generateAsync({ type: 'blob' });
+
+    // Download dengan nama baru + " - Protected.xlsm"
+    const finalName = newName.value.trim() + ' - Protected.xlsm';
+    downloadBlob(zipBlob, finalName);
+
+    log('========================================', 'success');
+    log('PROTEKSI BERHASIL!', 'success');
+    log('File hasil: ' + finalName, 'success');
+    log('Backup .bin telah di-download.', 'success');
+    log('========================================', 'success');
+
+  } catch (err) {
+    log('ERROR: ' + err.message, 'error');
+    console.error(err);
+  } finally {
+    processBtn.disabled = false;
+  }
+});
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+</script>
+</body>
+</html>
